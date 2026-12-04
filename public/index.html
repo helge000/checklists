@@ -11,9 +11,23 @@
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" />
   <title>Aviation Checklist Generator</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/vue/3.4.21/vue.global.prod.min.js"></script>
+  <!-- Apply the saved theme before first paint (no dark→light flash on load) -->
+  <script>
+    try { if (localStorage.getItem('theme') === 'light') document.documentElement.classList.add('light'); } catch { }
+  </script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.6/Sortable.min.js"></script>
+  <!-- ES modules: every library resolves the same "vue" instance through this import map -->
+  <script type="importmap">
+    {
+      "imports": {
+        "vue": "https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.esm-browser.prod.js",
+        "vue-sonner": "https://cdn.jsdelivr.net/npm/vue-sonner@2.0.9/lib/index.js",
+        "@dnd-kit/vue": "https://esm.sh/@dnd-kit/vue@0.5.3?external=vue",
+        "@dnd-kit/vue/sortable": "https://esm.sh/@dnd-kit/vue@0.5.3/sortable?external=vue"
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vue-sonner@2.0.9/lib/index.css" />
   <style>
     /* ── Reset & Base ─────────────────────────────────────────────── */
     *,
@@ -97,6 +111,15 @@
       align-items: center;
       cursor: pointer;
       user-select: none;
+      background: none;
+      border: none;
+      padding: 0;
+      border-radius: 12px;
+    }
+
+    .theme-switch:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
     }
 
     .theme-switch-track {
@@ -620,30 +643,14 @@
       }
     }
 
-    /* ── Notifications ────────────────────────────────────────────── */
-    .toast {
-      position: fixed;
-      bottom: 24px;
-      right: 24px;
-      background: var(--bg2);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 12px 18px;
-      font-size: 13px;
-      box-shadow: var(--shadow);
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      z-index: 999;
-      transition: opacity .3s;
-    }
-
-    .toast.error {
-      border-color: var(--red);
-    }
-
-    .toast.success {
-      border-color: var(--green);
+    /* ── Notifications (vue-sonner) ───────────────────────────────── */
+    /* Match Sonner's neutral toasts to the app's theme tokens */
+    :root [data-sonner-toaster][data-sonner-theme] {
+      font-family: var(--font-ui);
+      --normal-bg: var(--bg2);
+      --normal-border: var(--border);
+      --normal-text: var(--text);
+      --border-radius: var(--radius);
     }
 
     /* ── Cache error banner ───────────────────────────────────────── */
@@ -684,27 +691,53 @@
     }
 
 
-    /* ── Help modal ───────────────────────────────────────────────── */
-    .modal-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, .75);
-      z-index: 200;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-    }
-
-    .modal {
+    /* ── Modals (native <dialog>: focus trap, Esc, top layer) ──────── */
+    dialog.modal {
+      margin: auto;
+      padding: 0;
+      color: var(--text);
       background: var(--bg2);
       border: 1px solid var(--border);
       border-radius: 12px;
-      width: 100%;
+      width: calc(100% - 48px);
       max-width: 860px;
       max-height: 90vh;
       overflow-y: auto;
       box-shadow: var(--shadow);
+      overscroll-behavior: contain;
+    }
+
+    dialog.modal::backdrop {
+      background: rgba(0, 0, 0, .75);
+    }
+
+    dialog.modal[open] {
+      animation: modalIn .2s cubic-bezier(.23, 1, .32, 1);
+    }
+
+    dialog.modal[open]::backdrop {
+      animation: backdropIn .2s ease-out;
+    }
+
+    @keyframes modalIn {
+      from {
+        opacity: 0;
+        transform: scale(.96);
+      }
+    }
+
+    @keyframes backdropIn {
+      from {
+        opacity: 0;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+
+      dialog.modal[open],
+      dialog.modal[open]::backdrop {
+        animation: none;
+      }
     }
 
     .modal-header {
@@ -1132,18 +1165,17 @@
       color: var(--red);
     }
 
-    .ve-item.drag-over {
-      outline: 2px dashed var(--accent);
-      outline-offset: 1px;
-      border-radius: 3px;
-    }
-
     .ve-item-drag {
       color: var(--muted);
       cursor: grab;
       font-size: 12px;
       user-select: none;
       line-height: 1;
+      touch-action: none;
+      background: none;
+      border: none;
+      padding: 0;
+      font-family: inherit;
     }
 
     .ve-item-drag:active {
@@ -1198,40 +1230,41 @@
       color: var(--red);
     }
 
-    .ve-section.dragging {
-      opacity: .4;
+    /* dnd kit lifts the dragged element itself; give it a "picked up" look */
+    .ve-section.is-dragging {
+      box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
     }
 
-    .ve-section.drag-over {
-      outline: 2px dashed var(--accent);
-      outline-offset: 2px;
-    }
-
-    /* SortableJS ghost & chosen states */
-    .ve-section.sortable-ghost {
-      opacity: .3;
-    }
-
-    .ve-section.sortable-chosen {
-      box-shadow: 0 2px 12px rgba(0, 0, 0, .3);
-    }
-
-    .ve-item.sortable-ghost {
-      opacity: .3;
-    }
-
-    .ve-item.sortable-chosen {
+    .ve-item.is-dragging {
       background: var(--bg3);
-      box-shadow: 0 1px 6px rgba(0, 0, 0, .25);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, .3);
       border-radius: 3px;
     }
 
+    .ve-item-drag:focus-visible,
+    .ve-drag-handle:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+      border-radius: 3px;
+    }
+
+    /* Empty section / column that can accept a drop */
+    .ve-drop-zone.is-drop-target {
+      outline: 2px dashed var(--accent);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+
     .ve-drag-handle {
-      color: var(--muted);
+      color: rgba(255, 255, 255, .7);
       cursor: grab;
       padding: 0 4px;
       font-size: 14px;
       user-select: none;
+      touch-action: none;
+      background: none;
+      border: none;
+      font-family: inherit;
     }
 
     .ve-drag-handle:active {
@@ -1508,11 +1541,8 @@
       }
 
       /* ── Modals: full-width, reduce padding ──────────────────── */
-      .modal-overlay {
-        padding: 8px;
-      }
-
-      .modal {
+      dialog.modal {
+        width: calc(100% - 16px);
         border-radius: 8px;
         max-height: 95vh;
       }
@@ -1563,15 +1593,6 @@
 
       .app-footer a {
         gap: 3px;
-      }
-
-      /* ── Toast: left-aligned, wider ──────────────────────────── */
-      .toast {
-        left: 12px;
-        right: 12px;
-        bottom: 12px;
-        font-size: 12px;
-        padding: 10px 14px;
       }
 
       /* ── Buttons: slightly smaller touch targets ─────────────── */
@@ -1664,7 +1685,8 @@
             </svg>
             Export YAML
           </button>
-          <div class="theme-switch" @click="toggleTheme" title="Toggle light / dark mode">
+          <button type="button" class="theme-switch" @click="toggleTheme" title="Toggle light / dark mode"
+            aria-label="Toggle light / dark mode" :aria-pressed="!isDark">
             <div class="theme-switch-track">
               <div class="theme-switch-thumb">
                 <template v-if="isDark"><svg width="11" height="11" viewBox="0 0 24 24" fill="#f8fafc" stroke="none">
@@ -1684,7 +1706,7 @@
                   </svg></template>
               </div>
             </div>
-          </div>
+          </button>
         </div>
         <!-- Row 2: aircraft info left + primary actions right -->
         <div class="topbar-row">
@@ -1784,162 +1806,30 @@
                 <textarea class="yaml-editor" v-model="yamlText" spellcheck="false" @input="onYamlEdit"
                   @scroll="syncScroll" ref="editorTextarea"></textarea>
               </div>
-              <!-- Visual editor -->
-              <div v-else class="ve-wrap">
-                <div class="ve-halves">
-                  <div>
-                    <div class="ve-half-label normal">⬛ Normal Procedures</div>
-                    <div v-for="(col, ci) in veData.normal" :key="'n'+ci" class="ve-col" style="margin-bottom:10px">
-                      <div class="ve-col-header">Col {{ col.col }} <button class="ve-del-section"
-                          @click="veRemoveCol('normal',ci)" title="Remove column">×</button></div>
-                      <div class="ve-sections-container" :data-half="'normal'" :data-ci="ci"
-                        v-sortable-sections="{ half: 'normal', ci }">
-                        <div v-for="(sec, si) in col.sections" :key="si" class="ve-section" :data-si="si">
-                          <div class="ve-section-header" :style="veSecStyle(sec, 'normal')">
-                            <span class="ve-drag-handle" title="Drag to reorder">⠿</span>
-                            <input class="ve-section-title" v-model="sec.title" @input="veSave"
-                              placeholder="Section title" />
-                            <span class="ve-color-dots">
-                              <span v-for="c in ['black','blue','green','yellow']" :key="c" class="ve-color-dot"
-                                :class="[c, {active: (sec.header_color||'black')===c}]" :title="c"
-                                @click="veSetHdrColor(sec,c)"></span>
-                            </span>
-                            <button class="ve-del-section" @click="veRemoveSec('normal',ci,si)"
-                              title="Delete section">×</button>
-                          </div>
-                          <div class="ve-items" v-sortable-items="{ half: 'normal', ci, si }">
-                            <div v-for="(item, ii) in sec.items" :key="ii" class="ve-item" :data-ii="ii">
-                              <span class="ve-item-drag" title="Drag to reorder">⠿</span>
-                              <input :value="veItemLabel(item)" @input="veSetLabel(item,$event.target.value)"
-                                placeholder="Label" />
-                              <span style="color:var(--muted);font-size:11px">→</span>
-                              <input class="callout" :value="veItemCallout(item)"
-                                @input="veSetCallout(item,$event.target.value)" placeholder="callout" />
-                              <select class="ve-select" :value="veItemStyle(item)"
-                                @change="veSetStyle(item,$event.target.value)">
-                                <option value="">—</option>
-                                <option value="blue">blue</option>
-                                <option value="note">note</option>
-                                <option value="warn">warn</option>
-                                <option value="centered">centered</option>
-                                <option value="centered_blue">centered_blue</option>
-                                <option value="red">red</option>
-                              </select>
-                              <button class="ve-item-del" @click="veRemoveItem(sec,ii)" title="Delete">×</button>
-                            </div>
-                            <button class="ve-add-item" @click="veAddItem(sec)">+ item</button>
-                          </div>
-                        </div>
+              <!-- Visual editor (drag & drop: dnd kit) -->
+              <drag-drop-provider v-else @drag-end="veOnDragEnd">
+                <div class="ve-wrap">
+                  <div class="ve-halves">
+                    <div v-for="h in VE_HALVES" :key="h.key">
+                      <div class="ve-half-label" :class="h.key">{{ h.label }}</div>
+                      <div v-for="(col, ci) in veData[h.key]" :key="veId(col)" class="ve-col" style="margin-bottom:10px">
+                        <div class="ve-col-header">Col {{ col.col }} <button class="ve-del-section"
+                            @click="veRemoveCol(h.key,ci)" title="Remove column">×</button></div>
+                        <ve-drop-zone class="ve-sections-container" :group="veGroup('sec', h.key, ci)"
+                          :accept="'section-'+h.key">
+                          <ve-section v-for="(sec, si) in col.sections" :key="veId(sec)" :sec="sec" :half="h.key"
+                            :ci="ci" :si="si"></ve-section>
+                        </ve-drop-zone>
+                        <button class="ve-add-section" @click="veAddSection(h.key,ci)">+ section</button>
                       </div>
-                      <button class="ve-add-section" @click="veAddSection('normal',ci)">+ section</button>
+                      <button class="ve-add-section" @click="veAddCol(h.key)" :disabled="veColsFull(h.key)"
+                        :style="veColsFull(h.key) ? 'opacity:.35;cursor:not-allowed' : ''"
+                        :title="veColsFull(h.key) ? 'Max columns reached — change in Checklist Setup' : ''">+
+                        column</button>
                     </div>
-                    <button class="ve-add-section" @click="veAddCol('normal')"
-                      :disabled="veData.normal.length >= opts.columns/2"
-                      :style="veData.normal.length >= opts.columns/2 ? 'opacity:.35;cursor:not-allowed' : ''"
-                      :title="veData.normal.length >= opts.columns/2 ? 'Max columns reached — change in Checklist Setup' : ''">+
-                      column</button>
-                  </div>
-                  <div>
-                    <div class="ve-half-label emergency">🔴 Emergency Procedures</div>
-                    <div v-for="(col, ci) in veData.emergency" :key="'e'+ci" class="ve-col" style="margin-bottom:10px">
-                      <div class="ve-col-header">Col {{ col.col }} <button class="ve-del-section"
-                          @click="veRemoveCol('emergency',ci)" title="Remove column">×</button></div>
-                      <div class="ve-sections-container" :data-half="'emergency'" :data-ci="ci"
-                        v-sortable-sections="{ half: 'emergency', ci }">
-                        <div v-for="(sec, si) in col.sections" :key="si" class="ve-section" :data-si="si">
-                          <div class="ve-section-header" :style="veSecStyle(sec, 'emergency')">
-                            <span class="ve-drag-handle" title="Drag to reorder">⠿</span>
-                            <input class="ve-section-title" v-model="sec.title" @input="veSave"
-                              placeholder="Section title" />
-                            <button class="ve-del-section" @click="veRemoveSec('emergency',ci,si)"
-                              title="Delete section">×</button>
-                          </div>
-                          <div class="ve-items" v-sortable-items="{ half: 'emergency', ci, si }">
-                            <div v-for="(item, ii) in sec.items" :key="ii" class="ve-item" :data-ii="ii">
-                              <span class="ve-item-drag" title="Drag to reorder">⠿</span>
-                              <input :value="veItemLabel(item)" @input="veSetLabel(item,$event.target.value)"
-                                placeholder="Label" />
-                              <span style="color:var(--muted);font-size:11px">→</span>
-                              <input class="callout" :value="veItemCallout(item)"
-                                @input="veSetCallout(item,$event.target.value)" placeholder="callout" />
-                              <select class="ve-select" :value="veItemStyle(item)"
-                                @change="veSetStyle(item,$event.target.value)">
-                                <option value="">—</option>
-                                <option value="blue">blue</option>
-                                <option value="note">note</option>
-                                <option value="warn">warn</option>
-                                <option value="centered">centered</option>
-                                <option value="centered_blue">centered_blue</option>
-                                <option value="red">red</option>
-                              </select>
-                              <button class="ve-item-del" @click="veRemoveItem(sec,ii)" title="Delete">×</button>
-                            </div>
-                            <button class="ve-add-item" @click="veAddItem(sec)">+ item</button>
-                          </div>
-                        </div>
-                      </div>
-                      <button class="ve-add-section" @click="veAddSection('emergency',ci)">+ section</button>
-                    </div>
-                    <button class="ve-add-section" @click="veAddCol('emergency')"
-                      :disabled="veData.emergency.length >= Math.floor(opts.columns/2) - veData.preflight.length"
-                      :style="veData.emergency.length >= Math.floor(opts.columns/2) - veData.preflight.length ? 'opacity:.35;cursor:not-allowed' : ''"
-                      :title="veData.emergency.length >= Math.floor(opts.columns/2) - veData.preflight.length ? 'Max columns reached — change in Checklist Setup' : ''">+
-                      column</button>
-                  </div>
-                  <div>
-                    <div class="ve-half-label preflight">🟢 Pre Flight</div>
-                    <div v-for="(col, ci) in veData.preflight" :key="'w'+ci" class="ve-col" style="margin-bottom:10px">
-                      <div class="ve-col-header">Col {{ col.col }} <button class="ve-del-section"
-                          @click="veRemoveCol('preflight',ci)" title="Remove column">×</button></div>
-                      <div class="ve-sections-container" :data-half="'preflight'" :data-ci="ci"
-                        v-sortable-sections="{ half: 'preflight', ci }">
-                        <div v-for="(sec, si) in col.sections" :key="si" class="ve-section" :data-si="si">
-                          <div class="ve-section-header" :style="veSecStyle(sec, 'preflight')">
-                            <span class="ve-drag-handle" title="Drag to reorder">⠿</span>
-                            <input class="ve-section-title" v-model="sec.title" @input="veSave"
-                              placeholder="Section title" />
-                            <span class="ve-color-dots">
-                              <span v-for="c in ['black','blue','green','yellow']" :key="c" class="ve-color-dot"
-                                :class="[c, {active: (sec.header_color||'black')===c}]" :title="c"
-                                @click="veSetHdrColor(sec,c)"></span>
-                            </span>
-                            <button class="ve-del-section" @click="veRemoveSec('preflight',ci,si)"
-                              title="Delete section">×</button>
-                          </div>
-                          <div class="ve-items" v-sortable-items="{ half: 'preflight', ci, si }">
-                            <div v-for="(item, ii) in sec.items" :key="ii" class="ve-item" :data-ii="ii">
-                              <span class="ve-item-drag" title="Drag to reorder">⠿</span>
-                              <input :value="veItemLabel(item)" @input="veSetLabel(item,$event.target.value)"
-                                placeholder="Label" />
-                              <span style="color:var(--muted);font-size:11px">→</span>
-                              <input class="callout" :value="veItemCallout(item)"
-                                @input="veSetCallout(item,$event.target.value)" placeholder="callout" />
-                              <select class="ve-select" :value="veItemStyle(item)"
-                                @change="veSetStyle(item,$event.target.value)">
-                                <option value="">—</option>
-                                <option value="blue">blue</option>
-                                <option value="note">note</option>
-                                <option value="warn">warn</option>
-                                <option value="centered">centered</option>
-                                <option value="centered_blue">centered_blue</option>
-                                <option value="red">red</option>
-                              </select>
-                              <button class="ve-item-del" @click="veRemoveItem(sec,ii)" title="Delete">×</button>
-                            </div>
-                            <button class="ve-add-item" @click="veAddItem(sec)">+ item</button>
-                          </div>
-                        </div>
-                      </div>
-                      <button class="ve-add-section" @click="veAddSection('preflight',ci)">+ section</button>
-                    </div>
-                    <button class="ve-add-section" @click="veAddCol('preflight')"
-                      :disabled="veData.preflight.length >= Math.floor(opts.columns/2) - veData.emergency.length"
-                      :style="veData.preflight.length >= Math.floor(opts.columns/2) - veData.emergency.length ? 'opacity:.35;cursor:not-allowed' : ''"
-                      :title="veData.preflight.length >= Math.floor(opts.columns/2) - veData.emergency.length ? 'Max columns reached — change in Checklist Setup' : ''">+
-                      column</button>
                   </div>
                 </div>
-              </div>
+              </drag-drop-provider>
             </div>
 
             <div class="editor-resizer" id="editorResizer"></div>
@@ -2000,10 +1890,8 @@
       </footer>
     </div><!-- /app -->
 
-    <!-- Toast -->
-    <div v-if="toast.visible" class="toast" :class="toast.type">
-      {{ toast.msg }}
-    </div>
+    <!-- Toasts (vue-sonner) -->
+    <toaster position="bottom-right" :theme="isDark ? 'dark' : 'light'" rich-colors></toaster>
 
     <!-- Cache error banner -->
     <div v-if="showCacheError" class="cache-error-banner">
@@ -2018,10 +1906,10 @@
     </div>
 
     <!-- ── Setup modal ─────────────────────────────────────────────── -->
-    <div v-if="showSetup" class="modal-overlay" @click.self="showSetup=false">
-      <div class="modal" style="max-width:640px">
+    <dialog ref="setupDialog" class="modal" style="max-width:640px" aria-labelledby="setupTitle"
+      @close="showSetup=false" @click="onDialogClick">
         <div class="modal-header">
-          <h2>
+          <h2 id="setupTitle">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
               style="margin-right:8px;vertical-align:middle">
               <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
@@ -2030,7 +1918,7 @@
             </svg>
             Checklist Setup
           </h2>
-          <button class="modal-close" @click="showSetup=false">×</button>
+          <button class="modal-close" @click="showSetup=false" aria-label="Close">×</button>
         </div>
         <div class="modal-body">
           <div class="setup-grid">
@@ -2138,14 +2026,13 @@
 
           </div>
         </div>
-      </div>
-    </div>
+    </dialog>
 
     <!-- ── Help modal ──────────────────────────────────────────────── -->
-    <div v-if="showHelp" class="modal-overlay" @click.self="showHelp=false">
-      <div class="modal">
+    <dialog ref="helpDialog" class="modal" aria-labelledby="helpTitle" @close="showHelp=false"
+      @click="onDialogClick">
         <div class="modal-header">
-          <h2><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          <h2 id="helpTitle"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
               style="margin-right:8px;vertical-align:middle">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
               <polyline points="14 2 14 8 20 8" />
@@ -2153,7 +2040,7 @@
               <line x1="16" y1="17" x2="8" y2="17" />
               <polyline points="10 9 9 9 8 9" />
             </svg>Aviation Checklist Generator — Help</h2>
-          <button class="modal-close" @click="showHelp=false">×</button>
+          <button class="modal-close" @click="showHelp=false" aria-label="Close">×</button>
         </div>
         <div class="modal-body">
 
@@ -2471,12 +2358,14 @@
           </div>
 
         </div><!-- /modal-body -->
-      </div><!-- /modal -->
-    </div><!-- /modal-overlay -->
+    </dialog><!-- /help dialog -->
   </div><!-- #app -->
 
-  <script>
-    const { createApp, ref, computed, onMounted, watch } = Vue;
+  <script type="module">
+    import { createApp, ref, computed, onMounted, watch, inject, provide, toRaw } from 'vue';
+    import { Toaster, toast } from 'vue-sonner';
+    import { DragDropProvider, useDroppable } from '@dnd-kit/vue';
+    import { useSortable, isSortable } from '@dnd-kit/vue/sortable';
 
     // ── Templates ──────────────────────────────────────────────────────────────
     const TEMPLATES = {
@@ -2618,8 +2507,125 @@ emergency:
       return yaml.replace(/^meta:\s*\n(?:[ \t]+.*\n?)*/m, newMeta + '\n');
     }
 
+    // ── Visual editor: stable keys ─────────────────────────────────────────────
+    // Columns, sections and items are plain YAML objects; give each a stable id
+    // (without adding a property that would leak into the YAML) so v-for keys and
+    // dnd kit ids survive reordering.
+    const _veIds = new WeakMap();
+    let _veNextId = 0;
+    function veId(obj) {
+      if (obj === null || typeof obj !== 'object') return 'p:' + String(obj);
+      const raw = toRaw(obj);
+      let id = _veIds.get(raw);
+      if (!id) { id = 'v' + (++_veNextId); _veIds.set(raw, id); }
+      return id;
+    }
+
+    // Sortable lists are identified by a group string: "sec|<half>|<ci>" holds a
+    // column's sections, "item|<half>|<ci>|<si>" holds a section's items.
+    function veGroup(kind, half, ci, si) {
+      return kind === 'sec' ? `sec|${half}|${ci}` : `item|${half}|${ci}|${si}`;
+    }
+
+    const VE_HALVES = [
+      { key: 'normal', label: '⬛ Normal Procedures' },
+      { key: 'emergency', label: '🔴 Emergency Procedures' },
+      { key: 'preflight', label: '🟢 Pre Flight' },
+    ];
+    const VE_HDR_COLOR_NAMES = ['black', 'blue', 'green', 'yellow'];
+    const VE_ITEM_STYLES = ['blue', 'note', 'warn', 'centered', 'centered_blue', 'red'];
+
+    // ── Visual editor components (drag & drop via dnd kit) ─────────────────────
+    // A list container; also the drop target when a list is empty.
+    const VeDropZone = {
+      props: { group: String, accept: String },
+      setup(props) {
+        const el = ref(null);
+        const { isDropTarget } = useDroppable({
+          id: () => props.group,
+          type: 'container',
+          accept: () => props.accept,
+          collisionPriority: 1,   // CollisionPriority.Low: siblings win when hovering over them
+          element: el,
+        });
+        return { el, isDropTarget };
+      },
+      template: `<div ref="el" class="ve-drop-zone" :class="{ 'is-drop-target': isDropTarget }"><slot></slot></div>`,
+    };
+
+    const VeSection = {
+      props: { sec: Object, half: String, ci: Number, si: Number },
+      setup(props) {
+        const ve = inject('ve');
+        const el = ref(null);
+        const handle = ref(null);
+        const { isDragging } = useSortable({
+          id: () => veId(props.sec),
+          index: () => props.si,
+          group: () => veGroup('sec', props.half, props.ci),
+          type: () => 'section-' + props.half,
+          accept: () => 'section-' + props.half,
+          element: el,
+          handle,
+        });
+        return { ve, el, handle, isDragging, veId, veGroup, VE_HDR_COLOR_NAMES };
+      },
+      template: `
+        <div ref="el" class="ve-section" :class="{ 'is-dragging': isDragging }">
+          <div class="ve-section-header" :style="ve.veSecStyle(sec, half)">
+            <button ref="handle" type="button" class="ve-drag-handle" title="Drag to reorder"
+              aria-label="Drag to reorder section">⠿</button>
+            <input class="ve-section-title" v-model="sec.title" @input="ve.veSave" placeholder="Section title" />
+            <span v-if="half !== 'emergency'" class="ve-color-dots">
+              <span v-for="c in VE_HDR_COLOR_NAMES" :key="c" class="ve-color-dot"
+                :class="[c, { active: (sec.header_color || 'black') === c }]" :title="c"
+                @click="ve.veSetHdrColor(sec, c)"></span>
+            </span>
+            <button class="ve-del-section" @click="ve.veRemoveSec(half, ci, si)" title="Delete section">×</button>
+          </div>
+          <ve-drop-zone class="ve-items" :group="veGroup('item', half, ci, si)" :accept="'item-' + half">
+            <ve-item v-for="(item, ii) in sec.items" :key="veId(item)" :item="item" :sec="sec"
+              :half="half" :ci="ci" :si="si" :ii="ii"></ve-item>
+            <button class="ve-add-item" @click="ve.veAddItem(sec)">+ item</button>
+          </ve-drop-zone>
+        </div>`,
+    };
+
+    const VeItem = {
+      props: { item: [Object, String], sec: Object, half: String, ci: Number, si: Number, ii: Number },
+      setup(props) {
+        const ve = inject('ve');
+        const el = ref(null);
+        const handle = ref(null);
+        const { isDragging } = useSortable({
+          id: () => veId(props.item),
+          index: () => props.ii,
+          group: () => veGroup('item', props.half, props.ci, props.si),
+          type: () => 'item-' + props.half,     // items can move between sections, but not between halves
+          accept: () => 'item-' + props.half,
+          element: el,
+          handle,
+        });
+        return { ve, el, handle, isDragging, VE_ITEM_STYLES };
+      },
+      template: `
+        <div ref="el" class="ve-item" :class="{ 'is-dragging': isDragging }">
+          <button ref="handle" type="button" class="ve-item-drag" title="Drag to reorder"
+            aria-label="Drag to reorder item">⠿</button>
+          <input :value="ve.veItemLabel(item)" @input="ve.veSetLabel(item, $event.target.value)" placeholder="Label" />
+          <span style="color:var(--muted);font-size:11px">→</span>
+          <input class="callout" :value="ve.veItemCallout(item)" @input="ve.veSetCallout(item, $event.target.value)"
+            placeholder="callout" />
+          <select class="ve-select" :value="ve.veItemStyle(item)" @change="ve.veSetStyle(item, $event.target.value)">
+            <option value="">—</option>
+            <option v-for="st in VE_ITEM_STYLES" :key="st" :value="st">{{ st }}</option>
+          </select>
+          <button class="ve-item-del" @click="ve.veRemoveItem(sec, ii)" title="Delete">×</button>
+        </div>`,
+    };
+
     // ── App ────────────────────────────────────────────────────────────────────
-    createApp({
+    const app = createApp({
       setup() {
         // Derive server base URL from the current browser location.
         // When served via server.py the UI and API share the same origin.
@@ -2648,7 +2654,6 @@ emergency:
         const helpBtn = ref(null);
         const editorTextarea = ref(null);
         const lineNumbers = ref(null);
-        const toast = ref({ visible: false, msg: '', type: 'success' });
         const healthStatus = ref('loading');
         const healthText = ref('checking…');
         // ── Theme ────────────────────────────────────────────────────────────────
@@ -2664,11 +2669,28 @@ emergency:
           try { localStorage.setItem('theme', isDark.value ? 'dark' : 'light'); } catch { }
         }
 
-        // Apply saved theme on load (dark requires no class, light adds .light)
-        if (!isDark.value) document.documentElement.classList.add('light');
+        // (the saved theme class is applied by the inline script in <head>, before first paint)
 
+        // ── Dialogs (native <dialog>) ──────────────────────────────────
         const showHelp = ref(false);
         const showSetup = ref(false);
+        const helpDialog = ref(null);
+        const setupDialog = ref(null);
+        for (const [flag, dlg] of [[showHelp, helpDialog], [showSetup, setupDialog]]) {
+          watch(flag, open => {
+            const d = dlg.value;
+            if (!d) return;
+            if (open && !d.open) d.showModal();
+            else if (!open && d.open) d.close();
+          });
+        }
+        // Close on backdrop click (the click lands on the <dialog> element itself),
+        // but not when a text selection started inside the dialog ends outside it.
+        let _dialogPressOnBackdrop = false;
+        document.addEventListener('pointerdown', e => { _dialogPressOnBackdrop = e.target.tagName === 'DIALOG'; });
+        function onDialogClick(e) {
+          if (_dialogPressOnBackdrop && e.target === e.currentTarget) e.currentTarget.close();
+        }
         const editorMode = ref('visual');   // 'yaml' | 'visual'
         const veData = ref({ normal: [], emergency: [], preflight: [] });
 
@@ -2692,10 +2714,9 @@ emergency:
           return '100%';
         });
 
-        // ── Toast ──────────────────────────────────────────────────────
+        // ── Toast (vue-sonner) ─────────────────────────────────────────
         function showToast(msg, type = 'success') {
-          toast.value = { visible: true, msg, type };
-          setTimeout(() => { toast.value.visible = false; }, 3000);
+          (type === 'error' ? toast.error : toast.success)(msg);
         }
 
         // ── Sync meta sidebar → YAML ───────────────────────────────────
@@ -2763,6 +2784,7 @@ emergency:
         async function generate() {
           status.value = 'loading';
           statusMsg.value = 'Generating PDF…';
+          const toastId = toast.loading('Generating PDF…');
           if (pdfUrl.value) { URL.revokeObjectURL(pdfUrl.value); pdfUrl.value = ''; }
 
           // Build query string from opts
@@ -2795,11 +2817,11 @@ emergency:
             pdfUrl.value = URL.createObjectURL(blob) + '#toolbar=0';
             status.value = 'ok';
             statusMsg.value = `PDF ready — ${(blob.size / 1024).toFixed(1)} KB`;
-            showToast('PDF generated successfully');
+            toast.success('PDF generated', { id: toastId, description: `${(blob.size / 1024).toFixed(1)} KB` });
           } catch (e) {
             status.value = 'error';
             statusMsg.value = `Error: ${e.message}`;
-            showToast(e.message, 'error');
+            toast.error('PDF generation failed', { id: toastId, description: e.message });
           }
         }
 
@@ -2946,7 +2968,9 @@ emergency:
 
 
         // ── Visual editor helpers ────────────────────────────────────────────────
+        let veGeneration = 0;   // bumps whenever veData is rebuilt; stale undo actions check it
         function veParseYaml() {
+          veGeneration++;
           try {
             const parsed = jsyaml.load(yamlText.value) || {};
             veData.value = {
@@ -3048,9 +3072,25 @@ emergency:
           sec.items.push({ 'New item': 'CALLOUT' });
           veSave();
         }
+        // Deletions are one click, so offer an Undo in the toast instead of a confirm dialog.
+        function veUndoable(message, restore) {
+          const gen = veGeneration;
+          toast(message, {
+            action: {
+              label: 'Undo',
+              onClick: () => {
+                if (gen !== veGeneration) { showToast('Cannot undo — the checklist was reloaded', 'error'); return; }
+                restore();
+                veSave();
+              },
+            },
+          });
+        }
         function veRemoveItem(sec, ii) {
-          sec.items.splice(ii, 1);
+          const [removed] = sec.items.splice(ii, 1);
           veSave();
+          veUndoable(`Item “${veItemLabel(removed) || 'untitled'}” deleted`,
+            () => sec.items.splice(Math.min(ii, sec.items.length), 0, removed));
         }
         function veAddSection(half, ci) {
           const col = veData.value[half][ci];
@@ -3059,19 +3099,22 @@ emergency:
           veSave();
         }
         function veRemoveSec(half, ci, si) {
-          veData.value[half][ci].sections.splice(si, 1);
+          const secs = veData.value[half][ci].sections;
+          const [removed] = secs.splice(si, 1);
           veSave();
+          veUndoable(`Section “${removed.title || 'untitled'}” deleted`,
+            () => secs.splice(Math.min(si, secs.length), 0, removed));
         }
+        // Emergency and pre-flight share the second half of the page.
+        function veMaxCols(half) {
+          if (half === 'emergency') return Math.floor(opts.value.columns / 2) - veData.value.preflight.length;
+          if (half === 'preflight') return Math.floor(opts.value.columns / 2) - veData.value.emergency.length;
+          return Math.ceil(opts.value.columns / 2);
+        }
+        function veColsFull(half) { return veData.value[half].length >= veMaxCols(half); }
         function veAddCol(half) {
           const cols = veData.value[half];
-          let maxCols;
-          if (half === 'emergency') {
-            maxCols = Math.floor(opts.value.columns / 2) - veData.value.preflight.length;
-          } else if (half === 'preflight') {
-            maxCols = Math.floor(opts.value.columns / 2) - veData.value.emergency.length;
-          } else {
-            maxCols = Math.ceil(opts.value.columns / 2);
-          }
+          const maxCols = veMaxCols(half);
           if (cols.length >= maxCols) {
             showToast(`Max ${maxCols} column(s) for this area (adjust in Checklist Setup)`, 'error');
             return;
@@ -3080,10 +3123,12 @@ emergency:
           veSave();
         }
         function veRemoveCol(half, ci) {
-          veData.value[half].splice(ci, 1);
-          // renumber col keys
-          veData.value[half].forEach((c, i) => { c.col = i + 1; });
+          const cols = veData.value[half];
+          const renumber = () => cols.forEach((c, i) => { c.col = i + 1; });
+          const [removed] = cols.splice(ci, 1);
+          renumber();
           veSave();
+          veUndoable(`Column ${ci + 1} deleted`, () => { cols.splice(Math.min(ci, cols.length), 0, removed); renumber(); });
         }
 
         // item style getter/setter
@@ -3103,12 +3148,40 @@ emergency:
           veSave();
         }
 
-        // drag-and-drop is now handled by SortableJS via custom Vue directives
-        // (see v-sortable-sections and v-sortable-items directives registered below)
+        // ── Drag & drop (dnd kit) ────────────────────────────────────────────────
+        function veArrayFor(group) {
+          const [kind, half, ci, si] = String(group).split('|');
+          const col = veData.value[half]?.[+ci];
+          if (!col) return undefined;
+          if (kind === 'sec') return (col.sections ||= []);
+          const sec = col.sections?.[+si];
+          return sec ? (sec.items ||= []) : undefined;
+        }
+        // dnd kit reorders the DOM optimistically while dragging; on drop we apply
+        // the same move to the data and Vue's keyed re-render takes over.
+        function veOnDragEnd(event) {
+          if (event.canceled) return;
+          const { source, target } = event.operation;
+          if (!source || !isSortable(source)) return;
+          const from = { group: source.sortable.initialGroup, index: source.sortable.initialIndex };
+          let to = { group: source.sortable.group, index: source.sortable.index };
+          // Dropped onto a list's empty area (e.g. an empty section) rather than next to a sibling
+          if (target && !isSortable(target) && target.id !== to.group) {
+            const dst = veArrayFor(target.id);
+            if (dst) to = { group: target.id, index: dst.length };
+          }
+          if (from.group === to.group && from.index === to.index) return;
+          const src = veArrayFor(from.group), dst = veArrayFor(to.group);
+          if (!src || !dst) return;
+          const [moved] = src.splice(from.index, 1);
+          dst.splice(Math.min(to.index, dst.length), 0, moved);
+          veSave();
+        }
 
-        // Expose veSave and veData on window so SortableJS directives can access them
-        const _veApi = { veSave, veData };
-        window._veApi = _veApi;
+        provide('ve', {
+          veSave, veSecStyle, veSetHdrColor, veRemoveSec, veAddItem, veRemoveItem,
+          veItemLabel, veItemCallout, veSetLabel, veSetCallout, veItemStyle, veSetStyle,
+        });
 
 
         // ── Resizable split ──────────────────────────────────────────────────────
@@ -3175,14 +3248,14 @@ emergency:
           yamlText, yamlError, yamlLineCount,
           pdfUrl, status, statusMsg,
           meta, opts,
-          fileInput, helpBtn, toast, showHelp, showSetup,
+          fileInput, helpBtn, showHelp, showSetup, helpDialog, setupDialog, onDialogClick,
           isDark, toggleTheme,
           examples, exampleSelected, loadExample, fetchExamples,
           editorMode, veData, setEditorMode,
           veSecClass, veSecStyle, veItemLabel, veItemCallout, veSetLabel, veSetCallout,
-          veAddItem, veRemoveItem, veAddSection, veRemoveSec, veAddCol, veRemoveCol,
+          veAddItem, veRemoveItem, veAddSection, veRemoveSec, veAddCol, veRemoveCol, veColsFull,
           veItemStyle, veSetStyle, veSetHdrColor,
-          _veApi,
+          VE_HALVES, veId, veGroup, veOnDragEnd,
           healthStatus, healthText,
           editorTextarea, lineNumbers, lineNumbersText,
           syncScroll,
@@ -3195,87 +3268,14 @@ emergency:
           showCacheError, dismissCacheError, restoreCorruptCache,
         };
       }
-    }).directive('sortable-sections', {
-      mounted(el, binding) {
-        const { half, ci } = binding.value;
-        el._sortable = Sortable.create(el, {
-          group: 'sections-' + half,
-          handle: '.ve-drag-handle',
-          animation: 150,
-          ghostClass: 'sortable-ghost',
-          chosenClass: 'sortable-chosen',
-          draggable: '.ve-section',
-          filter: '.ve-add-section',
-          onEnd(evt) {
-            const api = window._veApi;
-            if (!api) return;
-            const fromCi = parseInt(evt.from.dataset.ci);
-            const toCi = parseInt(evt.to.dataset.ci);
-            const fromSi = evt.oldIndex;
-            const toSi = evt.newIndex;
-            if (fromCi === toCi && fromSi === toSi) return;
-            // CRITICAL: Revert the DOM move SortableJS made so Vue's vdom stays in sync.
-            // Then let Vue re-render from the updated reactive data.
-            const movedEl = evt.item;
-            evt.from.insertBefore(movedEl, evt.from.children[fromSi] || null);
-            // Now update the data model
-            const srcSecs = api.veData.value[half][fromCi].sections;
-            const [moved] = srcSecs.splice(fromSi, 1);
-            const dstSecs = api.veData.value[half][toCi].sections;
-            dstSecs.splice(toSi, 0, moved);
-            api.veSave();
-          }
-        });
-      },
-      updated(el, binding) {
-        // Refresh Sortable's group when the column index changes after re-render
-        if (el._sortable) {
-          el.dataset.ci = binding.value.ci;
-        }
-      },
-      unmounted(el) {
-        if (el._sortable) { el._sortable.destroy(); el._sortable = null; }
-      }
-    }).directive('sortable-items', {
-      mounted(el, binding) {
-        const { half, ci, si } = binding.value;
-        el._sortable = Sortable.create(el, {
-          group: 'items-' + half,  // scoped per half to prevent cross-half item moves
-          handle: '.ve-item-drag',
-          animation: 150,
-          ghostClass: 'sortable-ghost',
-          chosenClass: 'sortable-chosen',
-          draggable: '.ve-item',
-          filter: '.ve-add-item',
-          onEnd(evt) {
-            const api = window._veApi;
-            if (!api) return;
-            // Read current indices from the container's binding data
-            const fromHalf = evt.from.closest('.ve-sections-container')?.dataset.half || half;
-            const fromCi = parseInt(evt.from.closest('.ve-sections-container')?.dataset.ci ?? ci);
-            const fromSi = parseInt(evt.from.closest('.ve-section')?.dataset.si ?? si);
-            const toHalf = evt.to.closest('.ve-sections-container')?.dataset.half || half;
-            const toCi = parseInt(evt.to.closest('.ve-sections-container')?.dataset.ci ?? ci);
-            const toSi = parseInt(evt.to.closest('.ve-section')?.dataset.si ?? si);
-            const fromIdx = evt.oldIndex;
-            const toIdx = evt.newIndex;
-            if (fromHalf === toHalf && fromCi === toCi && fromSi === toSi && fromIdx === toIdx) return;
-            // CRITICAL: Revert the DOM move SortableJS made so Vue's vdom stays in sync.
-            const movedEl = evt.item;
-            evt.from.insertBefore(movedEl, evt.from.children[fromIdx] || null);
-            // Now update the data model
-            const srcItems = api.veData.value[fromHalf][fromCi].sections[fromSi].items;
-            const [moved] = srcItems.splice(fromIdx, 1);
-            const dstItems = api.veData.value[toHalf][toCi].sections[toSi].items;
-            dstItems.splice(toIdx, 0, moved);
-            api.veSave();
-          }
-        });
-      },
-      unmounted(el) {
-        if (el._sortable) { el._sortable.destroy(); el._sortable = null; }
-      }
-    }).mount('#app');
+    });
+
+    app.component('Toaster', Toaster);
+    app.component('DragDropProvider', DragDropProvider);
+    app.component('VeDropZone', VeDropZone);
+    app.component('VeSection', VeSection);
+    app.component('VeItem', VeItem);
+    app.mount('#app');
   </script>
 </body>
 
