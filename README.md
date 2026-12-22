@@ -12,6 +12,7 @@ Page 1 = left half, page 2 = right half (`N` normal, `E` emergency, `P` pre-flig
 | Layout | Page 1 | Page 2 |
 |---|---|---|
 | 2 per half, no pre-flight **(default)** | `N N` | `· E` — emergency on p. 2 col 2, p. 2 col 1 free for notes |
+| 2 per half, normal `col: 3` | `N N` | `N E` — normal continues on p. 2 col 1 ([`aircraft/example-2col.yaml`](aircraft/example-2col.yaml)) |
 | 2 per half, two emergency columns | `N N` | `E E` |
 | 2 per half, `emergency_align: left` | `N N` | `E ·` |
 | 2 per half with pre-flight | `N N` | `E P` |
@@ -19,6 +20,8 @@ Page 1 = left half, page 2 = right half (`N` normal, `E` emergency, `P` pre-flig
 | 3 per half with pre-flight | `N N N` | `E E P` |
 
 `emergency_align` (`auto` · `left` · `right`, in `meta`, `--emergency-align` or Checklist Setup) only applies without a pre-flight block. `auto` means `right` with 2 columns per half and `left` with 3.
+
+Normal columns past page 1 continue on page 2 (on a 4-column page, normal `col: 3` = p. 2 col 1), but only into columns left free. If two areas claim the same column, generation fails with a message naming the column, e.g. `emergency col 1 and normal col 3 both land on page 2 col 1`.
 
 **Live version: [checklists.helgenberger.net](https://checklists.helgenberger.net/)**
 

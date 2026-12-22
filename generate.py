@@ -28,6 +28,8 @@ meta:
                              #  when there is no preflight; auto = right for 2 cols/half)
 
 normal:           # sections for the LEFT half, assigned to columns 1..ceil(N/2)
+                  # a column past ceil(N/2) continues onto page 2 (e.g. col 3 on a
+                  # 4-col page = page 2 col 1), if emergency leaves that column free
   - col: 1
     sections:
       - title: BEFORE START
@@ -205,6 +207,36 @@ def emergency_offset(right_cols, preflight_cols, emerg_used, align="auto"):
 _emerg_data   = data.get("emergency") or []
 _emerg_used   = max((entry["col"] for entry in _emerg_data), default=0)
 _emerg_offset = emergency_offset(_right_cols, _preflight_cols, _emerg_used, EMERGENCY_ALIGN)
+_normal_data  = data.get("normal") or []
+
+
+def check_columns():
+    """Every column must exist on the page, and two areas must not share one.
+
+    Only page 2 can be shared: normal starts on page 1, the others on page 2.
+    """
+    owner = {}
+    blocks = [
+        ("normal",    _normal_data,    0),
+        ("emergency", _emerg_data,     _left_cols + _emerg_offset),
+        ("preflight", _preflight_data, _left_cols + _emerg_cols),
+    ]
+    for name, entries, base in blocks:
+        for entry in entries:
+            col = entry["col"]
+            phys = base + col
+            if not 1 <= phys <= N_COLS:
+                parser.error(f"{name} col {col} does not fit on a {N_COLS}-column page")
+            other, other_col = owner.get(phys, (name, col))
+            if other != name:
+                hint = (" Set meta.emergency_align: right to move emergency to the outer column(s)."
+                        if {name, other} == {"normal", "emergency"} else "")
+                parser.error(f"{name} col {col} and {other} col {other_col} both land on "
+                             f"page 2 col {phys - _left_cols}.{hint}")
+            owner[phys] = (name, col)
+
+
+check_columns()
 
 # ── YAML item parser ──────────────────────────────────────────────────────────
 _STYLE_MAP = {
@@ -557,7 +589,7 @@ Y_START     = PAGE_H - OUTER_MARGIN - BAR_H - 1 * mm
 draw_title_bar()
 
 # Render normal sections on left half
-for col_data in data.get("normal") or []:
+for col_data in _normal_data:
     phys_col = col_data["col"]
     cx = col_x(phys_col)
     cy = Y_START

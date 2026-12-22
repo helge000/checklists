@@ -1085,6 +1085,13 @@
       color: var(--yellow);
     }
 
+    .lay-X {
+      background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--red) 30%, transparent) 0 4px,
+          transparent 4px 8px);
+      border: 1px solid var(--red);
+      color: var(--red);
+    }
+
     .lay-F {
       border: 1px dashed var(--muted);
       color: var(--muted);
@@ -1928,12 +1935,14 @@
                       <div class="ve-half-label" :class="h.key">{{ h.label }}</div>
                       <template v-if="h.key === 'emergency'">
                         <div v-for="n in veFreeCols" :key="'free' + n" class="ve-free-col">
-                          Page 2 · Col {{ n }} — left free<br>(notes; emergency moves to the outer column)
+                          Page 2 · Col {{ n }} — free<br>Write-on space, or use it for normal procedures:
+                          <strong>+ column</strong> under Normal
                         </div>
                       </template>
                       <div v-for="(col, ci) in veData[h.key]" :key="veId(col)" class="ve-col" style="margin-bottom:10px">
-                        <div class="ve-col-header"><span>Col {{ col.col }}<span v-if="h.key === 'emergency' && veFreeCols"
-                            style="text-transform:none;letter-spacing:0;opacity:.7"> · prints on page 2 col {{ col.col + veFreeCols }}</span></span>
+                        <div class="ve-col-header"><span>Col {{ col.col }}<span v-if="vePrintsOn(h.key, col.col)"
+                            style="text-transform:none;letter-spacing:0;opacity:.7"> · prints on page 2 col {{
+                              vePrintsOn(h.key, col.col) }}</span></span>
                           <button class="ve-del-section"
                             @click="veRemoveCol(h.key,ci)" title="Remove column">×</button></div>
                         <ve-drop-zone class="ve-sections-container" :group="veGroup('sec', h.key, ci)"
@@ -2308,7 +2317,9 @@
             </div>
             <p>With <strong>2 columns per half</strong> and <strong>no pre-flight</strong>, a one-column emergency
               block goes on <strong>page 2, col 2</strong> (the outer edge). <strong>Page 2, col 1</strong> stays empty, so
-              you can write on it (ATIS, clearances, fuel log). Add a second emergency column and it fills that space.
+              you can write on it (ATIS, clearances, fuel log), or use it for <strong>normal procedures</strong>:
+              add normal <code>col: 3</code> (in the visual editor: <em>+ column</em> under Normal) and it prints there.
+              Alternatively, a second emergency column fills that space.
               To get the old placement back, set <code>emergency_align: left</code> in <code>meta</code> or use
               Checklist Setup → Emergency position. With 3 columns per half the emergency block starts at page 2
               col 1 unless you choose <code>right</code>.</p>
@@ -2667,8 +2678,9 @@ emergency:
 
     // ── Page layout model (mirrors emergency_offset() in generate.py) ─────────
     // Returns [page1, page2]: one letter per column — N normal, E emergency,
-    // P pre-flight, F left free.
-    function pageLayout(columns, emergUsed, preUsed, align = 'auto') {
+    // P pre-flight, F left free, X two areas on one column (generate.py refuses it).
+    // Normal columns past page 1 continue on page 2 from col 1.
+    function pageLayout(columns, emergUsed, preUsed, align = 'auto', normalUsed = 0) {
       const left = Math.ceil(columns / 2), right = Math.floor(columns / 2);
       const pre = Math.min(preUsed, right);
       let offset = 0;
@@ -2676,14 +2688,23 @@ emergency:
         const a = align === 'auto' ? (right === 2 ? 'right' : 'left') : align;
         if (a === 'right') offset = Math.max(0, right - emergUsed);
       }
-      const page2 = Array.from({ length: right }, (_, i) =>
-        i >= right - pre ? 'P' : (i >= offset && i < offset + emergUsed ? 'E' : 'F'));
+      const over = Math.max(0, normalUsed - left);
+      const page2 = Array.from({ length: right }, (_, i) => {
+        const t = i >= right - pre ? 'P' : (i >= offset && i < offset + emergUsed ? 'E' : 'F');
+        return i < over ? (t === 'F' ? 'N' : 'X') : t;
+      });
       return [Array(left).fill('N'), page2];
     }
-    // Leading free columns on page 2 (before the first emergency column).
-    function freeBeforeEmergency(pages) {
-      const i = pages[1].indexOf('E');
-      return i > 0 && pages[1].slice(0, i).every(t => t === 'F') ? i : 0;
+    // Page-2 columns (1-based) that normal could still continue into:
+    // the free ones right after any normal overflow, before emergency/pre-flight.
+    function freeForNormal(pages) {
+      const out = [];
+      for (const [i, t] of pages[1].entries()) {
+        if (t === 'N') continue;
+        if (t !== 'F') break;
+        out.push(i + 1);
+      }
+      return out;
     }
 
     const EMERGENCY_ALIGNS = [
@@ -2695,6 +2716,8 @@ emergency:
     const LAYOUT_VARIANTS = [
       { key: '2-auto', isDefault: true, pages: pageLayout(4, 1, 0),
         caption: '2 per half, no pre-flight: emergency on page 2 col 2, page 2 col 1 free.' },
+      { key: '2-normal', pages: pageLayout(4, 1, 0, 'auto', 3),
+        caption: '2 per half, normal col 3: normal continues on page 2 col 1, emergency on col 2.' },
       { key: '2-two', pages: pageLayout(4, 2, 0),
         caption: '2 per half, two emergency columns: they fill page 2.' },
       { key: '2-left', pages: pageLayout(4, 1, 0, 'left'),
@@ -2707,8 +2730,8 @@ emergency:
         caption: '3 per half with pre-flight: pre-flight takes the outer column(s).' },
     ];
 
-    const LAYOUT_NAMES = { N: 'Normal', E: 'Emerg.', P: 'Pre-flt', F: 'Free' };
-    const LAYOUT_SHORT = { N: 'Norm', E: 'Emer', P: 'Pre', F: 'Free' };   // 3 columns per page
+    const LAYOUT_NAMES = { N: 'Normal', E: 'Emerg.', P: 'Pre-flt', F: 'Free', X: 'Clash' };
+    const LAYOUT_SHORT = { N: 'Norm', E: 'Emer', P: 'Pre', F: 'Free', X: 'Clash' };   // 3 columns per page
     const LayoutDiagram = {
       props: { pages: Array },
       setup() { return { LAYOUT_NAMES, LAYOUT_SHORT }; },
@@ -2925,23 +2948,39 @@ emergency:
           emergency_align: 'auto',
         });
         // Column counts of the emergency / pre-flight blocks, kept up to date by validateYaml()
-        const layoutCounts = ref({ emergency: 1, preflight: 0 });
+        const layoutCounts = ref({ normal: 0, emergency: 1, preflight: 0 });
         const colCount = list => Array.isArray(list)
           ? list.reduce((m, c) => Math.max(m, Number(c && c.col) || 0), 0) : 0;
         const currentLayout = computed(() => pageLayout(opts.value.columns,
-          layoutCounts.value.emergency, layoutCounts.value.preflight, opts.value.emergency_align));
+          layoutCounts.value.emergency, layoutCounts.value.preflight, opts.value.emergency_align,
+          layoutCounts.value.normal));
         const layoutCaption = computed(() => {
           const p2 = currentLayout.value[1];
           const where = t => p2.map((x, i) => x === t ? 'page 2 col ' + (i + 1) : null).filter(Boolean).join(' + ');
+          if (p2.includes('X')) return where('X') + ' is claimed by two areas — PDF generation will fail. '
+            + 'Choose Right, or remove a column.';
           const parts = [];
+          if (p2.includes('N')) parts.push('normal continues on ' + where('N'));
           if (p2.includes('E')) parts.push('emergency on ' + where('E'));
           if (p2.includes('P')) parts.push('pre-flight on ' + where('P'));
           parts.push(p2.includes('F') ? where('F') + ' left free.' : 'no free column.');
           return parts.join(', ');
         });
-        // Free page-2 columns shown as placeholders in the visual editor
-        const veFreeCols = computed(() => freeBeforeEmergency(pageLayout(opts.value.columns,
-          veData.value.emergency.length, veData.value.preflight.length, opts.value.emergency_align)));
+        // Page layout of what the visual editor holds
+        const veLayout = computed(() => pageLayout(opts.value.columns, veData.value.emergency.length,
+          veData.value.preflight.length, opts.value.emergency_align, veData.value.normal.length));
+        // Free page-2 columns before emergency: shown as placeholders, open to normal
+        const veFreeCols = computed(() => freeForNormal(veLayout.value));
+        // Where a column prints, when that differs from its own number (page 2 only)
+        function vePrintsOn(half, col) {
+          const left = Math.ceil(opts.value.columns / 2);
+          if (half === 'normal') return col > left ? col - left : 0;
+          if (half === 'emergency') {
+            const start = veLayout.value[1].findIndex(t => t === 'E' || t === 'X');
+            return start > 0 ? col + start : 0;
+          }
+          return 0;
+        }
 
         const yamlLineCount = computed(() => yamlText.value.split('\n').length);
         const lineNumbersText = computed(() => {
@@ -3007,7 +3046,8 @@ emergency:
               yamlError.value = 'Missing normal:, emergency:, or preflight: keys';
             } else {
               yamlError.value = '';
-              layoutCounts.value = { emergency: colCount(parsed.emergency), preflight: colCount(parsed.preflight) };
+              layoutCounts.value = { normal: colCount(parsed.normal), emergency: colCount(parsed.emergency),
+                preflight: colCount(parsed.preflight) };
             }
           } catch (e) {
             // js-yaml gives line numbers and context
@@ -3347,11 +3387,14 @@ emergency:
           veUndoable(`Section “${removed.title || 'untitled'}” deleted`,
             () => secs.splice(Math.min(si, secs.length), 0, removed));
         }
-        // Emergency and pre-flight share the second half of the page.
+        // Page 2 is shared by emergency, pre-flight and any normal columns that
+        // continue onto it (normal may only use free columns before emergency).
         function veMaxCols(half) {
-          if (half === 'emergency') return Math.floor(opts.value.columns / 2) - veData.value.preflight.length;
-          if (half === 'preflight') return Math.floor(opts.value.columns / 2) - veData.value.emergency.length;
-          return Math.ceil(opts.value.columns / 2);
+          const left = Math.ceil(opts.value.columns / 2), right = Math.floor(opts.value.columns / 2);
+          const over = Math.max(0, veData.value.normal.length - left);
+          if (half === 'emergency') return right - veData.value.preflight.length - over;
+          if (half === 'preflight') return right - veData.value.emergency.length - over;
+          return Math.max(veData.value.normal.length, left + over + veFreeCols.value.length);
         }
         function veColsFull(half) { return veData.value[half].length >= veMaxCols(half); }
         function veAddCol(half) {
@@ -3495,7 +3538,7 @@ emergency:
           examples, exampleSelected, loadExample, fetchExamples,
           editorMode, veData, setEditorMode,
           veSecClass, veSecStyle, veItemLabel, veItemCallout, veSetLabel, veSetCallout,
-          veAddItem, veRemoveItem, veAddSection, veRemoveSec, veAddCol, veRemoveCol, veColsFull, veFreeCols,
+          veAddItem, veRemoveItem, veAddSection, veRemoveSec, veAddCol, veRemoveCol, veColsFull, veFreeCols, vePrintsOn,
           EMERGENCY_ALIGNS, LAYOUT_VARIANTS, currentLayout, layoutCaption,
           veItemStyle, veSetStyle, veSetHdrColor,
           VE_HALVES, veId, veGroup, veOnDragEnd,

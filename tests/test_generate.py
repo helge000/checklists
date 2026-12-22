@@ -37,6 +37,46 @@ def test_emergency_column(run_generate, columns, emergency, preflight, meta, cli
         assert column_of(g, pdf, title) == col, title
 
 
+def with_normal_cols(doc, n):
+    doc["normal"] = [{"col": c, "sections": [section(f"NORM {c}")]} for c in range(1, n + 1)]
+    return doc
+
+
+@pytest.mark.parametrize("columns, normal, emergency, preflight, meta, expected", [
+    # normal col 3 takes the free p.2 col 1, emergency stays on p.2 col 2
+    (4, 3, 1, 0, {}, {"NORM 3": 3, "EMERG 1": 4}),
+    (4, 3, 1, 0, {"emergency_align": "right"}, {"NORM 3": 3, "EMERG 1": 4}),
+    # no emergency: normal may fill page 2
+    (4, 4, 0, 0, {}, {"NORM 3": 3, "NORM 4": 4}),
+    # 3 per half, emergency pushed right: normal continues on p.2 col 1-2
+    (6, 5, 1, 0, {"emergency_align": "right"}, {"NORM 4": 4, "NORM 5": 5, "EMERG 1": 6}),
+    # no emergency, preflight on the outer column
+    (4, 3, 0, 1, {}, {"NORM 3": 3, "PRE 1": 4}),
+])
+def test_normal_continues_on_page_2(run_generate, columns, normal, emergency, preflight, meta, expected):
+    doc = with_normal_cols(checklist(columns, emergency, preflight, **meta), normal)
+    g, pdf = run_generate(doc)
+    for title, col in expected.items():
+        assert column_of(g, pdf, title) == col, title
+
+
+@pytest.mark.parametrize("columns, normal, emergency, preflight, meta, message", [
+    (4, 3, 1, 0, {"emergency_align": "left"},
+     "emergency col 1 and normal col 3 both land on page 2 col 1. Set meta.emergency_align: right"),
+    (4, 3, 2, 0, {}, "emergency col 1 and normal col 3 both land on page 2 col 1"),
+    (4, 3, 1, 1, {}, "emergency col 1 and normal col 3 both land on page 2 col 1"),
+    (6, 4, 1, 0, {}, "emergency col 1 and normal col 4 both land on page 2 col 1"),
+    (4, 4, 0, 1, {}, "preflight col 1 and normal col 4 both land on page 2 col 2."),
+    (4, 5, 0, 0, {}, "normal col 5 does not fit on a 4-column page"),
+    (4, 2, 3, 0, {}, "emergency col 3 does not fit on a 4-column page"),
+])
+def test_column_clash_is_an_error(run_generate, capsys, columns, normal, emergency, preflight, meta, message):
+    doc = with_normal_cols(checklist(columns, emergency, preflight, **meta), normal)
+    with pytest.raises(SystemExit):
+        run_generate(doc)
+    assert message in capsys.readouterr().err
+
+
 def test_free_column_is_empty(run_generate):
     """Nothing at all is drawn in p.2 col 1 on the default 2-per-half page."""
     g, pdf = run_generate(checklist(4, 1, 0))
@@ -90,6 +130,21 @@ def test_shipped_checklists_render(run_generate, path):
     g, pdf = run_generate(path.read_text(encoding="utf-8"))
     assert pdf.read_bytes().startswith(b"%PDF")
     assert "Generated using https://checklists.helgenberger.net/" in text_positions(pdf)
+
+
+@pytest.mark.parametrize("name, expected", [
+    # 3 per half with pre-flight: emergency p.2 col 1-2, pre-flight on the outer column
+    ("example.yaml", {"BEFORE START": 1, "AFTER TAKE OFF": 2, "ENGINE FAILURE": 4,
+                      "ENGINE FIRE": 5, "GENERAL": 6}),
+    # 2 per half: normal col 3 on p.2 col 1, emergency on p.2 col 2
+    ("example-2col.yaml", {"BEFORE START": 1, "OPERATING SPEEDS [KIAS]": 2, "AFTER TAKE OFF": 3,
+                           "ENGINE FAILURE": 4, "ENGINE FIRE": 4}),
+])
+def test_examples_render_with_expected_layout(run_generate, name, expected):
+    g, pdf = run_generate((ROOT / "aircraft" / name).read_text(encoding="utf-8"))
+    assert pdf.read_bytes().startswith(b"%PDF")
+    for title, col in expected.items():
+        assert column_of(g, pdf, title) == col, title
 
 
 def test_all_item_styles_and_section_types(run_generate):
