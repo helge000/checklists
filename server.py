@@ -17,6 +17,7 @@ POST /generate
         outer_margin=<float>   page margin mm
         font=<str>             arial|dejavu|dejavu-condensed|dejavu-mono
         monospaced=1           shorthand for dejavu-mono
+        emergency_align=<str>  auto|left|right (right half without preflight)
     Returns: application/pdf
 
 GET /health
@@ -99,6 +100,8 @@ def _build_cmd(pdf_path: str, yaml_path: str) -> list[str]:
         cmd += ["--scale", p["scale"]]
     if p.get("line_spacing"):
         cmd += ["--line-spacing", p["line_spacing"]]
+    if p.get("emergency_align"):
+        cmd += ["--emergency-align", p["emergency_align"]]
 
     return cmd
 

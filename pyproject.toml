@@ -1,0 +1,15 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+addopts = "--cov --cov-report=term-missing --cov-fail-under=90"
+
+[tool.coverage.run]
+source = ["."]
+omit = ["tests/*"]
+branch = true
+# server.py runs generate.py in a subprocess; measure that run too
+patch = ["subprocess"]
+
+[tool.coverage.report]
+exclude_also = ['if __name__ == "__main__":']
+show_missing = true

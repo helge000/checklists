@@ -1004,6 +1004,120 @@
       color: var(--yellow);
     }
 
+    /* Right-half column the layout leaves free (p.2 col 1 on 2 cols/half) */
+    .ve-free-col {
+      border: 1px dashed var(--border);
+      border-radius: 6px;
+      padding: 14px 10px;
+      margin-bottom: 10px;
+      color: var(--muted);
+      font-size: 11px;
+      text-align: center;
+      line-height: 1.5;
+    }
+
+    /* ── Page-layout diagram (help + setup) ─────────────────────── */
+    .lay {
+      margin: 0;
+    }
+
+    .lay-sheet {
+      display: flex;
+      gap: 0;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      padding: 6px 0;
+      height: 116px;
+      overflow: hidden;
+    }
+
+    .lay-page {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      gap: 4px;
+      padding: 0 6px;
+    }
+
+    .lay-page+.lay-page {
+      border-left: 1.5px dashed var(--yellow);
+    }
+
+    .lay-col {
+      flex: 1;
+      min-width: 0;
+      border-radius: 3px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 4px 2px;
+      font-size: 8.5px;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      line-height: 1.2;
+      text-align: center;
+      border: 1px solid transparent;
+    }
+
+    .lay-pos {
+      font-family: var(--font-mono);
+      opacity: .75;
+    }
+
+    .lay-name {
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+
+    .lay-N {
+      background: color-mix(in srgb, var(--text) 14%, transparent);
+      color: var(--text);
+    }
+
+    .lay-E {
+      background: color-mix(in srgb, var(--red) 22%, transparent);
+      color: var(--red);
+    }
+
+    .lay-P {
+      background: color-mix(in srgb, var(--yellow) 22%, transparent);
+      color: var(--yellow);
+    }
+
+    .lay-F {
+      border: 1px dashed var(--muted);
+      color: var(--muted);
+    }
+
+    .lay figcaption {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 6px;
+      line-height: 1.45;
+    }
+
+    .lay-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 14px;
+      margin: 12px 0 4px;
+    }
+
+    .lay.is-default .lay-sheet {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent);
+    }
+
+    .seg {
+      display: flex;
+      gap: 8px;
+    }
+
+    .seg .btn {
+      flex: 1;
+    }
+
     .ve-col {
       display: flex;
       flex-direction: column;
@@ -1812,8 +1926,15 @@
                   <div class="ve-halves">
                     <div v-for="h in VE_HALVES" :key="h.key">
                       <div class="ve-half-label" :class="h.key">{{ h.label }}</div>
+                      <template v-if="h.key === 'emergency'">
+                        <div v-for="n in veFreeCols" :key="'free' + n" class="ve-free-col">
+                          Page 2 · Col {{ n }} — left free<br>(notes; emergency moves to the outer column)
+                        </div>
+                      </template>
                       <div v-for="(col, ci) in veData[h.key]" :key="veId(col)" class="ve-col" style="margin-bottom:10px">
-                        <div class="ve-col-header">Col {{ col.col }} <button class="ve-del-section"
+                        <div class="ve-col-header"><span>Col {{ col.col }}<span v-if="h.key === 'emergency' && veFreeCols"
+                            style="text-transform:none;letter-spacing:0;opacity:.7"> · prints on page 2 col {{ col.col + veFreeCols }}</span></span>
+                          <button class="ve-del-section"
                             @click="veRemoveCol(h.key,ci)" title="Remove column">×</button></div>
                         <ve-drop-zone class="ve-sections-container" :group="veGroup('sec', h.key, ci)"
                           :accept="'section-'+h.key">
@@ -1966,6 +2087,18 @@
                     </button>
                   </div>
                 </div>
+                <div class="form-row">
+                  <label id="emergAlignLabel">Emergency position <span class="unit">without pre-flight</span></label>
+                  <div class="seg" role="group" aria-labelledby="emergAlignLabel">
+                    <button v-for="a in EMERGENCY_ALIGNS" :key="a.value" class="btn btn-sm"
+                      :class="opts.emergency_align === a.value ? 'btn-primary' : 'btn-ghost'"
+                      :aria-pressed="opts.emergency_align === a.value" :title="a.hint"
+                      @click="opts.emergency_align = a.value; syncMetaToYaml()">{{ a.label }}</button>
+                  </div>
+                </div>
+                <layout-diagram :pages="currentLayout" style="margin-bottom:14px">
+                  This checklist: {{ layoutCaption }}
+                </layout-diagram>
                 <div class="grid-2">
                   <div class="form-row">
                     <label>Fold margin <span class="unit">mm</span></label>
@@ -2164,6 +2297,22 @@
               </div>
             </div>
 
+            <h3 style="margin-top:18px">Where each area goes</h3>
+            <p>Page 1 is the left half, page 2 the right half; columns count from the fold outwards on page 1 and
+              left to right on page 2. Grey = normal, red = emergency, amber = pre-flight, dashed = left free.</p>
+            <div class="lay-grid">
+              <layout-diagram v-for="v in LAYOUT_VARIANTS" :key="v.key" :pages="v.pages"
+                :class="{ 'is-default': v.isDefault }">
+                <strong v-if="v.isDefault">Default · </strong>{{ v.caption }}
+              </layout-diagram>
+            </div>
+            <p>With <strong>2 columns per half</strong> and <strong>no pre-flight</strong>, a one-column emergency
+              block goes on <strong>page 2, col 2</strong> (the outer edge). <strong>Page 2, col 1</strong> stays empty, so
+              you can write on it (ATIS, clearances, fuel log). Add a second emergency column and it fills that space.
+              To get the old placement back, set <code>emergency_align: left</code> in <code>meta</code> or use
+              Checklist Setup → Emergency position. With 3 columns per half the emergency block starts at page 2
+              col 1 unless you choose <code>right</code>.</p>
+
             <table class="param-table">
               <tr>
                 <th>Parameter</th>
@@ -2199,6 +2348,12 @@
                 <td>line_spacing</td>
                 <td>Multiplier for the vertical space between checklist items</td>
                 <td>1.35</td>
+              </tr>
+              <tr>
+                <td>emergency_align</td>
+                <td>Emergency position on page 2 when there is no pre-flight: <code>left</code>, <code>right</code>, or
+                  <code>auto</code> (right with 2 per half, left with 3 per half)</td>
+                <td>auto</td>
               </tr>
             </table>
           </div>
@@ -2298,7 +2453,7 @@
               <code>emergency</code>, and optionally <code>preflight</code>.</p>
 
             <p><code>normal</code> sections go on the <strong>left half</strong>; <code>emergency</code> sections go on
-              the <strong>right half</strong> (leftmost columns).
+              the <strong>right half</strong> (see <em>Where each area goes</em> above for which columns).
               <code>preflight</code> is optional — when present it occupies the <strong>rightmost column(s) of the right
                 half</strong>, pushing emergency left.
               Columns are numbered <code>1..N</code> within each area independently.
@@ -2318,6 +2473,7 @@
   <span class="yk">fold_margin_mm</span><span class="yp">:</span> <span class="yv"> 8</span>
   <span class="yk">col_gap_mm</span><span class="yp">:</span> <span class="yv">     3.0</span>
   <span class="yk">outer_margin_mm</span><span class="yp">:</span> <span class="yv">8</span>
+  <span class="yk">emergency_align</span><span class="yp">:</span> <span class="yv">auto</span>  <span class="yc"># auto | left | right (no pre-flight only)</span>
 
 <span class="yc"># ── Normal procedures (LEFT half) ─────────────</span>
 <span class="yk">normal</span><span class="yp">:</span>
@@ -2345,7 +2501,7 @@
 
 <span class="yc"># ── Emergency procedures (RIGHT half) ─────────</span>
 <span class="yk">emergency</span><span class="yp">:</span>
-  - <span class="yk">col</span><span class="yp">:</span> <span class="yv">1</span>  <span class="yc"># col 1 of emergency = col 4 on the page</span>
+  - <span class="yk">col</span><span class="yp">:</span> <span class="yv">1</span>  <span class="yc"># first emergency column (page 2 col 2 on a 4-col page)</span>
     <span class="yk">sections</span><span class="yp">:</span>
       - <span class="yk">title</span><span class="yp">:</span> <span class="yv">"ENGINE FAILURE AFTER T/O"</span>
         <span class="yk">items</span><span class="yp">:</span>
@@ -2475,6 +2631,7 @@ emergency:
         col_gap_mm: /col_gap_mm:\s*([\d.]+)/,
         outer_margin_mm: /outer_margin_mm:\s*([\d.]+)/,
         monospaced: /monospaced:\s*(true|false)/,
+        emergency_align: /emergency_align:\s*["']?(auto|left|right)["']?/,
       };
       for (const [k, re] of Object.entries(patterns)) {
         const m = block.match(re);
@@ -2502,10 +2659,73 @@ emergency:
   line_spacing: ${opts.line_spacing}
   fold_margin_mm: ${opts.fold}
   col_gap_mm: ${opts.col_gap}
-  outer_margin_mm: ${opts.outer_margin}`;
+  outer_margin_mm: ${opts.outer_margin}${opts.emergency_align && opts.emergency_align !== 'auto'
+          ? `\n  emergency_align: ${opts.emergency_align}` : ''}`;
 
       return yaml.replace(/^meta:\s*\n(?:[ \t]+.*\n?)*/m, newMeta + '\n');
     }
+
+    // ── Page layout model (mirrors emergency_offset() in generate.py) ─────────
+    // Returns [page1, page2]: one letter per column — N normal, E emergency,
+    // P pre-flight, F left free.
+    function pageLayout(columns, emergUsed, preUsed, align = 'auto') {
+      const left = Math.ceil(columns / 2), right = Math.floor(columns / 2);
+      const pre = Math.min(preUsed, right);
+      let offset = 0;
+      if (!pre && emergUsed > 0) {
+        const a = align === 'auto' ? (right === 2 ? 'right' : 'left') : align;
+        if (a === 'right') offset = Math.max(0, right - emergUsed);
+      }
+      const page2 = Array.from({ length: right }, (_, i) =>
+        i >= right - pre ? 'P' : (i >= offset && i < offset + emergUsed ? 'E' : 'F'));
+      return [Array(left).fill('N'), page2];
+    }
+    // Leading free columns on page 2 (before the first emergency column).
+    function freeBeforeEmergency(pages) {
+      const i = pages[1].indexOf('E');
+      return i > 0 && pages[1].slice(0, i).every(t => t === 'F') ? i : 0;
+    }
+
+    const EMERGENCY_ALIGNS = [
+      { value: 'auto', label: 'Auto', hint: 'Right with 2 columns per half, left with 3' },
+      { value: 'left', label: 'Left', hint: 'Start at page 2 col 1 (next to the fold)' },
+      { value: 'right', label: 'Right', hint: 'Push to the outer edge; columns next to the fold stay free' },
+    ];
+
+    const LAYOUT_VARIANTS = [
+      { key: '2-auto', isDefault: true, pages: pageLayout(4, 1, 0),
+        caption: '2 per half, no pre-flight: emergency on page 2 col 2, page 2 col 1 free.' },
+      { key: '2-two', pages: pageLayout(4, 2, 0),
+        caption: '2 per half, two emergency columns: they fill page 2.' },
+      { key: '2-left', pages: pageLayout(4, 1, 0, 'left'),
+        caption: '2 per half, emergency_align: left: page 2 col 2 free.' },
+      { key: '2-pre', pages: pageLayout(4, 1, 1),
+        caption: '2 per half with pre-flight: emergency col 1, pre-flight on the outer column.' },
+      { key: '3-auto', pages: pageLayout(6, 3, 0),
+        caption: '3 per half: emergency starts at page 2 col 1.' },
+      { key: '3-pre', pages: pageLayout(6, 2, 1),
+        caption: '3 per half with pre-flight: pre-flight takes the outer column(s).' },
+    ];
+
+    const LAYOUT_NAMES = { N: 'Normal', E: 'Emerg.', P: 'Pre-flt', F: 'Free' };
+    const LAYOUT_SHORT = { N: 'Norm', E: 'Emer', P: 'Pre', F: 'Free' };   // 3 columns per page
+    const LayoutDiagram = {
+      props: { pages: Array },
+      setup() { return { LAYOUT_NAMES, LAYOUT_SHORT }; },
+      template: `
+        <figure class="lay">
+          <div class="lay-sheet" role="img"
+            :aria-label="pages.map((p, pi) => 'Page ' + (pi + 1) + ': ' + p.map(t => LAYOUT_NAMES[t]).join(', ')).join('; ')">
+            <div v-for="(page, pi) in pages" :key="pi" class="lay-page">
+              <div v-for="(t, ci) in page" :key="ci" class="lay-col" :class="'lay-' + t">
+                <span class="lay-pos">P{{ pi + 1 }}·C{{ ci + 1 }}</span>
+                <span class="lay-name">{{ (page.length > 2 ? LAYOUT_SHORT : LAYOUT_NAMES)[t] }}</span>
+              </div>
+            </div>
+          </div>
+          <figcaption><slot></slot></figcaption>
+        </figure>`,
+    };
 
     // ── Visual editor: stable keys ─────────────────────────────────────────────
     // Columns, sections and items are plain YAML objects; give each a stable id
@@ -2702,7 +2922,26 @@ emergency:
           columns: 6, fold: 8, col_gap: 3.0, outer_margin: 8,
           font: 'dejavu-condensed', monospaced: false,
           scale: 1.1, line_spacing: 1.5,
+          emergency_align: 'auto',
         });
+        // Column counts of the emergency / pre-flight blocks, kept up to date by validateYaml()
+        const layoutCounts = ref({ emergency: 1, preflight: 0 });
+        const colCount = list => Array.isArray(list)
+          ? list.reduce((m, c) => Math.max(m, Number(c && c.col) || 0), 0) : 0;
+        const currentLayout = computed(() => pageLayout(opts.value.columns,
+          layoutCounts.value.emergency, layoutCounts.value.preflight, opts.value.emergency_align));
+        const layoutCaption = computed(() => {
+          const p2 = currentLayout.value[1];
+          const where = t => p2.map((x, i) => x === t ? 'page 2 col ' + (i + 1) : null).filter(Boolean).join(' + ');
+          const parts = [];
+          if (p2.includes('E')) parts.push('emergency on ' + where('E'));
+          if (p2.includes('P')) parts.push('pre-flight on ' + where('P'));
+          parts.push(p2.includes('F') ? where('F') + ' left free.' : 'no free column.');
+          return parts.join(', ');
+        });
+        // Free page-2 columns shown as placeholders in the visual editor
+        const veFreeCols = computed(() => freeBeforeEmergency(pageLayout(opts.value.columns,
+          veData.value.emergency.length, veData.value.preflight.length, opts.value.emergency_align)));
 
         const yamlLineCount = computed(() => yamlText.value.split('\n').length);
         const lineNumbersText = computed(() => {
@@ -2756,6 +2995,7 @@ emergency:
           }
           // font: dejavu-mono in YAML implies monospaced, even without the flag
           if (m.font) opts.value.monospaced = (opts.value.font === 'dejavu-mono');
+          opts.value.emergency_align = m.emergency_align || 'auto';
         }
 
         function validateYaml() {
@@ -2767,6 +3007,7 @@ emergency:
               yamlError.value = 'Missing normal:, emergency:, or preflight: keys';
             } else {
               yamlError.value = '';
+              layoutCounts.value = { emergency: colCount(parsed.emergency), preflight: colCount(parsed.preflight) };
             }
           } catch (e) {
             // js-yaml gives line numbers and context
@@ -2797,6 +3038,7 @@ emergency:
           q.set('outer_margin', opts.value.outer_margin);
           q.set('font', opts.value.font);
           if (opts.value.monospaced) q.set('monospaced', '1');
+          if (opts.value.emergency_align !== 'auto') q.set('emergency_align', opts.value.emergency_align);
 
           const url = `${serverUrl.value.replace(/\/$/, '')}/generate?${q}`;
 
@@ -3253,7 +3495,8 @@ emergency:
           examples, exampleSelected, loadExample, fetchExamples,
           editorMode, veData, setEditorMode,
           veSecClass, veSecStyle, veItemLabel, veItemCallout, veSetLabel, veSetCallout,
-          veAddItem, veRemoveItem, veAddSection, veRemoveSec, veAddCol, veRemoveCol, veColsFull,
+          veAddItem, veRemoveItem, veAddSection, veRemoveSec, veAddCol, veRemoveCol, veColsFull, veFreeCols,
+          EMERGENCY_ALIGNS, LAYOUT_VARIANTS, currentLayout, layoutCaption,
           veItemStyle, veSetStyle, veSetHdrColor,
           VE_HALVES, veId, veGroup, veOnDragEnd,
           healthStatus, healthText,
@@ -3275,6 +3518,7 @@ emergency:
     app.component('VeDropZone', VeDropZone);
     app.component('VeSection', VeSection);
     app.component('VeItem', VeItem);
+    app.component('LayoutDiagram', LayoutDiagram);
     app.mount('#app');
   </script>
 </body>

@@ -24,6 +24,8 @@ meta:
   monospaced:     false      # true = dejavu-mono (overrides font)
   scale:          1.0        # font size multiplier
   line_spacing:   1.35       # line height multiplier
+  emergency_align: auto      # auto | left | right  (where emergency sits on the right half
+                             #  when there is no preflight; auto = right for 2 cols/half)
 
 normal:           # sections for the LEFT half, assigned to columns 1..ceil(N/2)
   - col: 1
@@ -38,7 +40,9 @@ normal:           # sections for the LEFT half, assigned to columns 1..ceil(N/2)
           - (note text):
             style: note
 
-emergency:        # sections for the RIGHT half (leftmost right columns), assigned to columns 1..floor(N/2)
+emergency:        # sections for the RIGHT half, assigned to columns 1..floor(N/2)
+                  # 2 cols/half without preflight: emergency defaults to the rightmost
+                  # column, leaving right-half column 1 free (notes); see emergency_align
   - col: 1
     sections:
       - title: ENGINE FAILURE
@@ -76,7 +80,9 @@ DEFAULTS = {
     "monospaced":      False,
     "scale":           1.0,
     "line_spacing":    1.35,
+    "emergency_align": "auto",
 }
+EMERGENCY_ALIGNS = ("auto", "left", "right")
 
 # ── CLI ───────────────────────────────────────────────────────────────────────
 parser = argparse.ArgumentParser(
@@ -101,6 +107,7 @@ All layout options can also be set in the YAML meta block:
     fold_margin_mm:  10
     col_gap_mm:      2.5
     outer_margin_mm: 10
+    emergency_align: right     # auto | left | right
     """,
 )
 parser.add_argument("input",  metavar="INPUT.yaml")
@@ -123,6 +130,9 @@ parser.add_argument("--scale",        metavar="FACTOR", type=float, default=None
                     help=f"font size multiplier (default: {DEFAULTS['scale']})")
 parser.add_argument("--line-spacing", metavar="FACTOR", type=float, default=None,
                     help=f"line height multiplier (default: {DEFAULTS['line_spacing']})")
+parser.add_argument("--emergency-align", metavar="POS", default=None, choices=EMERGENCY_ALIGNS,
+                    help="emergency position on the right half without preflight: auto | left | right "
+                         "(default: auto = right for 2 cols/half, left for 3)")
 
 args = parser.parse_args()
 input_file  = args.input
@@ -134,7 +144,10 @@ if not os.path.isfile(input_file):
 with open(input_file, encoding="utf-8") as f:
     data = yaml.safe_load(f)
 
-meta = data.get("meta", {})
+if not isinstance(data, dict):
+    parser.error(f"{input_file}: expected a YAML mapping with normal/emergency/preflight keys")
+
+meta = data.get("meta") or {}
 
 def cfg(key, cli_val, meta_key=None):
     """Resolve: CLI > YAML meta > default."""
@@ -151,6 +164,10 @@ N_COLS         = max(2, min(6, int(cfg("columns", args.columns, "columns"))))
 _font_cli      = "dejavu-mono" if args.monospaced else args.font
 _font_meta     = "dejavu-mono" if meta.get("monospaced") else meta.get("font")
 FONT_CHOICE    = _font_cli or _font_meta or DEFAULTS["font"]
+EMERGENCY_ALIGN = str(cfg("emergency_align", args.emergency_align)).strip().lower()
+if EMERGENCY_ALIGN not in EMERGENCY_ALIGNS:
+    parser.error(f"meta.emergency_align must be one of {', '.join(EMERGENCY_ALIGNS)}, "
+                 f"got {EMERGENCY_ALIGN!r}")
 
 # ── YAML structure: normal / emergency / preflight → columns ─────────────────
 # The YAML has top-level lists: `normal`, `emergency`, and optionally `preflight`.
@@ -162,9 +179,32 @@ FONT_CHOICE    = _font_cli or _font_meta or DEFAULTS["font"]
 _left_cols  = (N_COLS + 1) // 2
 _right_cols = N_COLS // 2
 
-_preflight_data = data.get("preflight", [])
+_preflight_data = data.get("preflight") or []
 _preflight_cols = len({entry["col"] for entry in _preflight_data}) if _preflight_data else 0
 _emerg_cols = _right_cols - _preflight_cols  # emergency columns available in right half
+
+
+def emergency_offset(right_cols, preflight_cols, emerg_used, align="auto"):
+    """Number of right-half columns left free before emergency column 1.
+
+    With a preflight block, emergency always starts at right-half column 1.
+    Without one, ``align`` decides: ``left`` starts at column 1, ``right`` pushes
+    the used emergency columns to the outer edge, so the columns next to the
+    fold stay free (e.g. for notes). ``auto`` = ``right`` on a 2-cols-per-half
+    page (emergency on page 2 col 2, page 2 col 1 free), ``left`` otherwise.
+    """
+    if preflight_cols > 0 or emerg_used <= 0:
+        return 0
+    if align == "auto":
+        align = "right" if right_cols == 2 else "left"
+    if align == "right":
+        return max(0, right_cols - emerg_used)
+    return 0
+
+
+_emerg_data   = data.get("emergency") or []
+_emerg_used   = max((entry["col"] for entry in _emerg_data), default=0)
+_emerg_offset = emergency_offset(_right_cols, _preflight_cols, _emerg_used, EMERGENCY_ALIGN)
 
 # ── YAML item parser ──────────────────────────────────────────────────────────
 _STYLE_MAP = {
@@ -517,7 +557,7 @@ Y_START     = PAGE_H - OUTER_MARGIN - BAR_H - 1 * mm
 draw_title_bar()
 
 # Render normal sections on left half
-for col_data in data.get("normal", []):
+for col_data in data.get("normal") or []:
     phys_col = col_data["col"]
     cx = col_x(phys_col)
     cy = Y_START
@@ -525,8 +565,8 @@ for col_data in data.get("normal", []):
         cy = render_section(section, cx, cy, COL_W, default_type="normal")
 
 # Render emergency sections on right half (leftmost right-half columns)
-for col_data in data.get("emergency", []):
-    phys_col = _left_cols + col_data["col"]
+for col_data in _emerg_data:
+    phys_col = _left_cols + _emerg_offset + col_data["col"]
     cx = col_x(phys_col)
     cy = Y_START
     for section in col_data.get("sections", []):

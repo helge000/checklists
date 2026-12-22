@@ -1,2 +1,7 @@
 .generator-venv
 .env
+__pycache__/
+.coverage
+coverage.xml
+htmlcov/
+.pytest_cache/

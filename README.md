@@ -1,6 +1,24 @@
 # Aviation Checklist Generator
 
+[![CI](https://github.com/helge000/checklists/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/helge000/checklists/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/helge000/checklists/badges/coverage.json)](https://github.com/helge000/checklists/actions/workflows/ci.yml)
+
 A tool for creating print-ready **A4 landscape PDF checklists** — designed for laminated cockpit cards with a centre fold. Normal procedures on the left half, emergency procedures on the right. An optional pre-flight checklist can occupy the rightmost column(s) of the right half.
+
+### Page layout
+
+Page 1 = left half, page 2 = right half (`N` normal, `E` emergency, `P` pre-flight, `·` left free):
+
+| Layout | Page 1 | Page 2 |
+|---|---|---|
+| 2 per half, no pre-flight **(default)** | `N N` | `· E` — emergency on p. 2 col 2, p. 2 col 1 free for notes |
+| 2 per half, two emergency columns | `N N` | `E E` |
+| 2 per half, `emergency_align: left` | `N N` | `E ·` |
+| 2 per half with pre-flight | `N N` | `E P` |
+| 3 per half | `N N N` | `E E E` (or `E · ·` with one column) |
+| 3 per half with pre-flight | `N N N` | `E E P` |
+
+`emergency_align` (`auto` · `left` · `right`, in `meta`, `--emergency-align` or Checklist Setup) only applies without a pre-flight block. `auto` means `right` with 2 columns per half and `left` with 3.
 
 **Live version: [checklists.helgenberger.net](https://checklists.helgenberger.net/)**
 
@@ -82,7 +100,7 @@ The web UI (`public/index.html`) is a single self-contained HTML file requiring 
 
 ### Settings (Checklist Setup modal)
 - Aircraft metadata: callsign, ICAO type, model, revision
-- Layout: columns per half (2 or 3), fold margin, column gap, outer margin
+- Layout: columns per half (2 or 3), emergency position (with live page preview), fold margin, column gap, outer margin
 - Typography: font family, scale multiplier, line spacing
 
 ### UX
@@ -109,8 +127,20 @@ python3 generate.py INPUT.yaml [OUTPUT.pdf] [options]
 | `--line-spacing FACTOR` | `1.35` | Line height multiplier |
 | `--font NAME` | `dejavu-condensed` | `arial` · `dejavu` · `dejavu-condensed` · `dejavu-mono` |
 | `--monospaced` | — | Shorthand for `--font dejavu-mono` |
+| `--emergency-align POS` | `auto` | Emergency position on page 2 without pre-flight: `auto` · `left` · `right` (see [Page layout](#page-layout)) |
 
 All options can also be set in the YAML `meta` block (CLI flags override YAML).
+
+---
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest            # runs with coverage; fails below 90 %
+```
+
+CI (`.github/workflows/ci.yml`) runs the suite on every push and pull request and publishes the coverage badge from `main`.
 
 ---
 
@@ -125,7 +155,7 @@ GET  /                       Serves ./public/index.html
 GET  /<path>                 Serves ./public/<path>
 ```
 
-Query parameters for `/generate` mirror the CLI flags (`scale`, `columns`, `fold`, `col_gap`, `outer_margin`, `font`, `monospaced`, `line_spacing`).
+Query parameters for `/generate` mirror the CLI flags (`scale`, `columns`, `fold`, `col_gap`, `outer_margin`, `font`, `monospaced`, `line_spacing`, `emergency_align`).
 
 ```bash
 curl -X POST "http://localhost:5000/generate?scale=1.2" \
@@ -151,6 +181,7 @@ meta:
   fold_margin_mm:  8
   col_gap_mm:      3.0
   outer_margin_mm: 8
+  emergency_align: auto       # auto | left | right — only without preflight
 
 # Normal procedures — rendered on the LEFT half
 normal:
@@ -175,9 +206,11 @@ normal:
           - Vne: 178
             style: red
 
-# Emergency procedures — rendered on the RIGHT half (leftmost right columns)
+# Emergency procedures — rendered on the RIGHT half
+# 2 cols/half without preflight: one emergency column lands on p. 2 col 2,
+# leaving p. 2 col 1 free; a second emergency column fills it.
 emergency:
-  - col: 1                        # col 1 of the right half = col 4 on a 6-col page
+  - col: 1                        # 6-col page: physical col 4 · 4-col page: col 4 (p. 2 col 2)
     sections:
       - title: "ENGINE FAILURE AFTER T/O"
         items:
