@@ -1104,6 +1104,12 @@
       line-height: 1.45;
     }
 
+    /* Setup preview: the caption changes with every click, so reserve its
+       longest (3-line) height; otherwise the fields below jump up and down. */
+    .lay-live figcaption {
+      min-height: calc(3 * 1.45em);
+    }
+
     .lay-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
@@ -2105,7 +2111,7 @@
                       @click="opts.emergency_align = a.value; syncMetaToYaml()">{{ a.label }}</button>
                   </div>
                 </div>
-                <layout-diagram :pages="currentLayout" style="margin-bottom:14px">
+                <layout-diagram :pages="currentLayout" class="lay-live" style="margin-bottom:14px">
                   This checklist: {{ layoutCaption }}
                 </layout-diagram>
                 <div class="grid-2">
